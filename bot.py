@@ -534,4 +534,59 @@ async def msg_deal_description(message: Message, state: FSMContext) -> None:
     bot_info = await message.bot.get_me()
     invite_link = f"https://t.me/{bot_info.username}?start=deal_{deal_id}"
 
-    text =
+    text = (
+        f"{tg_emoji('deal_hammer', '🔨')} <b>Сделка #{deal_id} создана</b>\n"
+        f"Валюта: <b>{currency}</b>\n"
+        f"Сумма: <b>{amount}</b>\n"
+        f"Описание: {description}\n"
+        f"{tg_emoji('shield_info', '🛡')} Ссылка для покупателя:\n<code>{invite_link}</code>"
+    )
+    await send_screen(message, text, deal_card_kb(deal_id))
+
+
+@router.callback_query(F.data.startswith("deal:seller_view:"))
+async def cb_seller_view(callback: CallbackQuery) -> None:
+    deal_id = callback.data.split(":")[-1]
+    deal = get_deal_record(deal_id)
+    if not deal:
+        await callback.answer("Сделка не найдена", show_alert=True)
+        return
+    set_deal_status(deal_id, "paid_waiting_transfer")
+    _, _, currency, amount, description, status = deal
+    text = (
+        f"{tg_emoji('seller_hand_down', '👇')} <b>Экран продавца — #{deal_id}</b>\n"
+        f"Валюта: <b>{currency}</b> | Сумма: <b>{amount}</b>\n"
+        f"Описание: {description}\n"
+        f"{tg_emoji('deal_warning', '⚠️')} Статус: <b>{status}</b>"
+    )
+    await send_screen(callback, text, seller_deal_kb(deal_id))
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("deal:confirm_transfer:"))
+async def cb_confirm_transfer(callback: CallbackQuery) -> None:
+    deal_id = callback.data.split(":")[-1]
+    set_deal_status(deal_id, "completed")
+    await send_screen(
+        callback,
+        f"{tg_emoji('verified_badge', '✅')} Передача по сделке <b>#{deal_id}</b> подтверждена.",
+        main_menu_kb(),
+    )
+    await callback.answer()
+
+
+async def main() -> None:
+    logging.basicConfig(level=logging.INFO)
+    token = os.getenv("BOT_TOKEN")
+    if not token:
+        raise RuntimeError("BOT_TOKEN is not set")
+
+    init_db(DB_PATH)
+    bot = Bot(token=token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    dp = Dispatcher(storage=MemoryStorage())
+    dp.include_router(router)
+    await dp.start_polling(bot)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
