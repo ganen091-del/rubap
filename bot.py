@@ -21,7 +21,7 @@ from aiogram.types import (
 )
 
 DB_PATH = os.getenv("DB_PATH", "rubup.db")
-SUPPORT_USERNAME = os.getenv("SUPPORT_USERNAME", "otc_bank")
+SUPPORT_USERNAME = os.getenv("SUPPORT_USERNAME", "supp_deals")
 BANNER_PATH = os.getenv("BANNER_PATH", "banner_custom.mp4")
 
 EMOJI_IDS: dict[str, str] = {
@@ -221,6 +221,15 @@ class RequisitesStates(StatesGroup):
     waiting_requisites = State()
 
 
+def main_menu_text() -> str:
+    return (
+        f"{tg_emoji('verified_badge', '✅')} <b>RubUp Deals — OTC-гарант</b>\n\n"
+        f"{tg_emoji('shield_info', '🛡')} Безопасные сделки с подарками, валютой и реквизитами.\n"
+        f"{tg_emoji('deal_pointer', '👉')} Нажмите <b>«Создать сделку»</b>, чтобы сформировать ссылку для покупателя.\n\n"
+        f"{tg_emoji('support_chat', '💬')} Поддержка: @{SUPPORT_USERNAME}"
+    )
+
+
 def styled_btn(
     text: str,
     callback_data: Optional[str] = None,
@@ -234,7 +243,7 @@ def styled_btn(
     if url is not None:
         kwargs["url"] = url
     if style is not None:
-        kwargs["style"] = style  # "primary" | "success" | "danger"
+        kwargs["style"] = style
     if emoji_key and EMOJI_IDS.get(emoji_key):
         kwargs["icon_custom_emoji_id"] = EMOJI_IDS[emoji_key]
     return InlineKeyboardButton(**kwargs)
@@ -289,18 +298,18 @@ def deal_card_kb(deal_id: str) -> InlineKeyboardMarkup:
         inline_keyboard=[
             [
                 styled_btn(
-                    "Поддержка",
-                    url=f"https://t.me/{SUPPORT_USERNAME}",
-                    style="primary",
-                    emoji_key="deal_payment",
+                    "Я оплатил",
+                    callback_data=f"deal:seller_view:{deal_id}",
+                    style="success",
+                    emoji_key="verified_badge",
                 )
             ],
             [
                 styled_btn(
-                    "Я оплатил (экран продавца)",
-                    callback_data=f"deal:seller_view:{deal_id}",
-                    style="success",
-                    emoji_key="verified_badge",
+                    "Поддержка",
+                    url=f"https://t.me/{SUPPORT_USERNAME}",
+                    style="primary",
+                    emoji_key="deal_payment",
                 )
             ],
             [back_btn("menu:main")],
@@ -378,215 +387,4 @@ async def cmd_start(message: Message, state: FSMContext) -> None:
                 f"Валюта: <b>{currency}</b>\n"
                 f"Сумма: <b>{amount}</b>\n"
                 f"Описание: {description}\n"
-                f"Статус: <b>{status}</b>"
-            )
-            await send_screen(message, text, deal_card_kb(deal_id))
-            return
-
-    kb = main_menu_kb()
-    logging.info("MAIN_MENU_KB: %s", kb.model_dump_json())
-    text = (
-        f"{tg_emoji('verified_badge', '✅')} <b>RubUp Deals</b>\n"
-        f"OTC-гарант для сделок.\n"
-        f"{tg_emoji('support_chat', '💬')} Поддержка: @{SUPPORT_USERNAME}"
-    )
-    await send_screen(message, text, kb)
-
-
-@router.callback_query(F.data == "menu:main")
-async def cb_main_menu(callback: CallbackQuery, state: FSMContext) -> None:
-    await state.clear()
-    await send_screen(
-        callback,
-        f"{tg_emoji('verified_badge', '✅')} <b>Главное меню</b>\n{tg_emoji('support_chat', '💬')} Поддержка: @{SUPPORT_USERNAME}",
-        main_menu_kb(),
-    )
-    await callback.answer()
-
-
-@router.callback_query(F.data == "menu:profile")
-async def cb_profile(callback: CallbackQuery) -> None:
-    user = get_user(callback.from_user.id)
-    rating = round(user[4] / user[5], 2) if user[5] else 0.0
-    text = (
-        f"{tg_emoji('profile', '👤')} <b>Профиль</b>\n"
-        f"ID: <code>{user[0]}</code>\n"
-        f"{tg_emoji('profile_stats', '📊')} Успешных сделок: <b>{user[3]}</b>\n"
-        f"{tg_emoji('profile_rating', '⭐️')} Рейтинг: <b>{rating}</b>\n"
-        f"{tg_emoji('profile_wallet', '👛')} Реквизиты: <code>{user[6] or 'не указаны'}</code>"
-    )
-    await send_screen(callback, text, profile_kb())
-    await callback.answer()
-
-
-@router.callback_query(F.data == "menu:withdraw")
-async def cb_withdraw(callback: CallbackQuery) -> None:
-    await send_screen(
-        callback,
-        f"{tg_emoji('withdraw_btn', '👛')} <b>Вывод средств</b>\nДля вывода напишите в @{SUPPORT_USERNAME}.",
-        back_only_kb("menu:main"),
-    )
-    await callback.answer()
-
-
-@router.callback_query(F.data == "menu:ref")
-async def cb_ref(callback: CallbackQuery) -> None:
-    bot_info = await callback.bot.get_me()
-    link = f"https://t.me/{bot_info.username}?start=ref_{callback.from_user.id}"
-    await send_screen(
-        callback,
-        f"{tg_emoji('ref', '👥')} <b>Реферальная ссылка</b>\n{tg_emoji('ref_link', '🔗')} <code>{link}</code>",
-        back_only_kb("menu:main"),
-    )
-    await callback.answer()
-
-
-@router.callback_query(F.data == "menu:requisites")
-async def cb_requisites(callback: CallbackQuery, state: FSMContext) -> None:
-    await state.set_state(RequisitesStates.waiting_requisites)
-    await send_screen(
-        callback,
-        f"{tg_emoji('requisites', '💱')} Отправьте новые реквизиты одним сообщением.",
-        back_only_kb("menu:main"),
-    )
-    await callback.answer()
-
-
-@router.message(RequisitesStates.waiting_requisites)
-async def msg_requisites(message: Message, state: FSMContext) -> None:
-    update_requisites(message.from_user.id, message.text.strip())
-    await state.clear()
-    await send_screen(
-        message,
-        f"{tg_emoji('verified_badge', '✅')} Реквизиты сохранены.",
-        main_menu_kb(),
-    )
-
-
-@router.callback_query(F.data == "menu:support")
-async def cb_support(callback: CallbackQuery) -> None:
-    await send_screen(
-        callback,
-        f"{tg_emoji('support', '📞')} Поддержка: @{SUPPORT_USERNAME}",
-        back_only_kb("menu:main"),
-    )
-    await callback.answer()
-
-
-@router.callback_query(F.data == "menu:lang")
-async def cb_lang(callback: CallbackQuery) -> None:
-    new_lang = toggle_lang(callback.from_user.id)
-    await send_screen(
-        callback,
-        f"{tg_emoji('zh', '🌐')} Язык переключён на: <b>{new_lang.upper()}</b>",
-        main_menu_kb(),
-    )
-    await callback.answer()
-
-
-@router.callback_query(F.data == "deal:new")
-async def cb_deal_new(callback: CallbackQuery, state: FSMContext) -> None:
-    await state.clear()
-    await send_screen(
-        callback,
-        f"{tg_emoji('deal', '🎁')} <b>Выберите валюту сделки:</b>",
-        currency_kb(),
-    )
-    await callback.answer()
-
-
-@router.callback_query(F.data.startswith("deal:currency:"))
-async def cb_deal_currency(callback: CallbackQuery, state: FSMContext) -> None:
-    code = callback.data.split(":")[-1]
-    label, fallback, _ = CURRENCIES.get(code, (code.upper(), "💱", ""))
-    await state.update_data(currency=label, currency_code=code)
-    await state.set_state(DealStates.waiting_amount)
-    await send_screen(
-        callback,
-        f"{tg_emoji(f'currency_{code}', fallback)} Валюта: <b>{label}</b>\nВведите сумму сделки:",
-        back_only_kb("deal:new"),
-    )
-    await callback.answer()
-
-
-@router.message(DealStates.waiting_amount)
-async def msg_deal_amount(message: Message, state: FSMContext) -> None:
-    await state.update_data(amount=message.text.strip())
-    await state.set_state(DealStates.waiting_description)
-    await send_screen(
-        message,
-        f"{tg_emoji('deal_pointer', '👉')} Введите описание товара / подарка:",
-        back_only_kb("deal:new"),
-    )
-
-
-@router.message(DealStates.waiting_description)
-async def msg_deal_description(message: Message, state: FSMContext) -> None:
-    data = await state.get_data()
-    await state.clear()
-
-    deal_id = uuid.uuid4().hex[:8]
-    currency = data["currency"]
-    amount = data["amount"]
-    description = message.text.strip()
-
-    create_deal_record(deal_id, message.from_user.id, currency, amount, description)
-    bot_info = await message.bot.get_me()
-    invite_link = f"https://t.me/{bot_info.username}?start=deal_{deal_id}"
-
-    text = (
-        f"{tg_emoji('deal_hammer', '🔨')} <b>Сделка #{deal_id} создана</b>\n"
-        f"Валюта: <b>{currency}</b>\n"
-        f"Сумма: <b>{amount}</b>\n"
-        f"Описание: {description}\n"
-        f"{tg_emoji('shield_info', '🛡')} Ссылка для покупателя:\n<code>{invite_link}</code>"
-    )
-    await send_screen(message, text, deal_card_kb(deal_id))
-
-
-@router.callback_query(F.data.startswith("deal:seller_view:"))
-async def cb_seller_view(callback: CallbackQuery) -> None:
-    deal_id = callback.data.split(":")[-1]
-    deal = get_deal_record(deal_id)
-    if not deal:
-        await callback.answer("Сделка не найдена", show_alert=True)
-        return
-    set_deal_status(deal_id, "paid_waiting_transfer")
-    _, _, currency, amount, description, status = deal
-    text = (
-        f"{tg_emoji('seller_hand_down', '👇')} <b>Экран продавца — #{deal_id}</b>\n"
-        f"Валюта: <b>{currency}</b> | Сумма: <b>{amount}</b>\n"
-        f"Описание: {description}\n"
-        f"{tg_emoji('deal_warning', '⚠️')} Статус: <b>{status}</b>"
-    )
-    await send_screen(callback, text, seller_deal_kb(deal_id))
-    await callback.answer()
-
-
-@router.callback_query(F.data.startswith("deal:confirm_transfer:"))
-async def cb_confirm_transfer(callback: CallbackQuery) -> None:
-    deal_id = callback.data.split(":")[-1]
-    set_deal_status(deal_id, "completed")
-    await send_screen(
-        callback,
-        f"{tg_emoji('verified_badge', '✅')} Передача по сделке <b>#{deal_id}</b> подтверждена.",
-        main_menu_kb(),
-    )
-    await callback.answer()
-
-
-async def main() -> None:
-    logging.basicConfig(level=logging.INFO)
-    token = os.getenv("BOT_TOKEN")
-    if not token:
-        raise RuntimeError("BOT_TOKEN is not set")
-
-    init_db(DB_PATH)
-    bot = Bot(token=token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
-    dp = Dispatcher(storage=MemoryStorage())
-    dp.include_router(router)
-    await dp.start_polling(bot)
-
-
-if __name__ == "__main__":
-    asyncio.run(main())
+                f"Статус: <b>{status}</b>
